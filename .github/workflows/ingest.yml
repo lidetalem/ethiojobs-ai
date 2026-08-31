@@ -1,0 +1,70 @@
+# Serverless alternative to a long-running worker.
+#
+# GitHub Actions runs the pipeline on a cron, commits the SQLite database back
+# to the repo so dedupe history survives between runs, and posts to Telegram.
+#
+# Setup:
+#   1. Settings -> Secrets and variables -> Actions -> New repository secret
+#      TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID, SOURCE_RSS_FEEDS, SOURCE_API_JSON
+#   2. Settings -> Actions -> General -> Workflow permissions -> Read and write
+#
+# Note: GitHub's shortest reliable cron granularity is ~5 minutes and scheduled
+# runs can be delayed under load. For strict timing use Render/Railway instead.
+
+name: EthioJobs ingest and post
+
+on:
+  schedule:
+    - cron: "*/30 * * * *" # every 30 minutes (UTC)
+  workflow_dispatch: {}
+
+concurrency:
+  group: ethiojobs-ingest
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore job history database
+        uses: actions/cache@v4
+        with:
+          path: database
+          key: ethiojobs-db-${{ github.run_id }}
+          restore-keys: |
+            ethiojobs-db-
+
+      - name: Run pipeline once
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          CHANNEL_USERNAME: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          SOURCE_RSS_FEEDS: ${{ secrets.SOURCE_RSS_FEEDS }}
+          SOURCE_API_JSON: ${{ secrets.SOURCE_API_JSON }}
+          DATABASE_URL: sqlite+pysqlite:///./database/ethiojobs.db
+          POSTS_PER_RUN: "1"
+          SCHEDULER_ENABLED: "false"
+          LOG_LEVEL: INFO
+        run: python run_once.py
+
+      - name: Commit updated job history
+        run: |
+          git config user.name "ethiojobs-bot"
+          git config user.email "actions@github.com"
+          git add -f database/ethiojobs.db || true
+          git diff --cached --quiet || git commit -m "chore: update job history [skip ci]"
+          git push || echo "nothing to push"

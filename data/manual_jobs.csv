@@ -1,0 +1,3 @@
+title,company,is_company_verified,job_type,location,salary_text,deadline,description,source_url,external_id
+Junior Python Developer,Bahir Dar Software House,yes,"On-site, Full-time","Bahir Dar, Ethiopia",ETB 18000 per month,2026-09-30,"We are hiring a junior Python developer to work on Django REST APIs. You will join a 6-person team, write tests, and ship features weekly. Requirements: 1+ year Python experience, Git, basic SQL.",https://example.com/jobs/junior-python,manual-0001
+Freelance Graphic Designer,Habesha Creatives,no,"Remote, Freelance",Remote,USD 200 per project,2026-10-15,"Design social media creatives and simple brand kits for Ethiopian SMEs. Portfolio required. Figma or Illustrator.",https://example.com/jobs/graphic-designer,manual-0002

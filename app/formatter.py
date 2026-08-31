@@ -1,0 +1,172 @@
+"""
+Post formatter: Job record -> Telegram message.
+
+Produces exactly the channel template (bold labels, blank line between
+fields, divider lines, company block, hashtag footer). Supports HTML
+(default, recommended) and MarkdownV2 parse modes, escaping all
+source-provided text so nothing can break Telegram formatting.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, datetime
+from typing import Any, Protocol
+
+from app.config import get_settings
+from app.processing.cleaner import normalize_whitespace, truncate
+
+TELEGRAM_MAX_CHARS = 4096
+DIVIDER = "__________________"
+VERIFIED_BADGE = "✅ Verified"
+HASHTAGS = "#ethiojobs #freelancer #onlinejobs #ethiopianjobs"
+
+_MARKDOWN_V2_SPECIALS = r"_*[]()~`>#+-=|{}.!\\"
+
+
+class JobLike(Protocol):
+    """Anything with the job attributes the formatter needs."""
+
+    title: str
+    company: str
+    is_company_verified: bool
+    company_jobs_posted_count: int
+    job_type: str
+    location: str
+    salary_text: str
+    deadline: Any
+    description: str
+
+
+# ---------------------------------------------------------------------------
+# Escaping
+# ---------------------------------------------------------------------------
+
+
+def escape_html(value: Any) -> str:
+    """Escape the three characters Telegram's HTML parser cares about."""
+    text = "" if value is None else str(value)
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def escape_markdown_v2(value: Any) -> str:
+    """Backslash-escape every MarkdownV2 special character."""
+    text = "" if value is None else str(value)
+    return re.sub(r"([%s])" % re.escape(_MARKDOWN_V2_SPECIALS), r"\\\1", text)
+
+
+def escape(value: Any, parse_mode: str) -> str:
+    return escape_markdown_v2(value) if parse_mode.upper().startswith("MARKDOWN") else escape_html(value)
+
+
+def bold(text: str, parse_mode: str) -> str:
+    """Wrap already-escaped text in bold markup for the given parse mode."""
+    return f"*{text}*" if parse_mode.upper().startswith("MARKDOWN") else f"<b>{text}</b>"
+
+
+# ---------------------------------------------------------------------------
+# Field rendering
+# ---------------------------------------------------------------------------
+
+
+def format_deadline(value: Any) -> str:
+    """Human-friendly deadline, e.g. 'September 15, 2026'."""
+    if value in (None, ""):
+        return "Not specified"
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return value.strftime("%B %d, %Y").replace(" 0", " ")
+    return normalize_whitespace(str(value)) or "Not specified"
+
+
+def _plural_jobs(count: int) -> str:
+    return f"{count} Job Posted" if count == 1 else f"{count} Jobs Posted"
+
+
+def _field(label: str, value: str, parse_mode: str) -> str:
+    return f"{bold(escape(label, parse_mode), parse_mode)} {escape(value, parse_mode)}"
+
+
+# ---------------------------------------------------------------------------
+# Main entry point
+# ---------------------------------------------------------------------------
+
+
+def format_job(
+    job: JobLike,
+    *,
+    parse_mode: str | None = None,
+    channel_username: str | None = None,
+    description_max_chars: int | None = None,
+) -> str:
+    """Render a job into the channel post template."""
+    settings = get_settings()
+    mode = (parse_mode or settings.telegram_parse_mode or "HTML").upper()
+    channel = channel_username or settings.channel_username or "@ethio_freelancer_jobs"
+    if not channel.startswith("@"):
+        channel = f"@{channel}"
+    desc_limit = description_max_chars or settings.description_max_chars
+
+    title = normalize_whitespace(getattr(job, "title", "")) or "Untitled position"
+    job_type = normalize_whitespace(getattr(job, "job_type", "")) or "Not specified"
+    location = normalize_whitespace(getattr(job, "location", "")) or "Ethiopia"
+    salary = normalize_whitespace(getattr(job, "salary_text", "")) or "Negotiable"
+    deadline = format_deadline(getattr(job, "deadline", None))
+    company = normalize_whitespace(getattr(job, "company", "")) or "Unknown Company"
+    count = int(getattr(job, "company_jobs_posted_count", 0) or 0)
+    verified = bool(getattr(job, "is_company_verified", False))
+
+    description = normalize_whitespace(getattr(job, "description", "")) or "No description provided."
+    description = truncate(description, desc_limit)
+
+    lines: list[str] = [
+        _field("Job Title:", title, mode),
+        "",
+        _field("Job Type:", job_type, mode),
+        "",
+        _field("Work Location:", location, mode),
+        "",
+        _field("Salary/Compensation:", salary, mode),
+        "",
+        _field("Deadline:", deadline, mode),
+        "",
+        bold(escape("Description:", mode), mode),
+        escape(description, mode),
+        escape(DIVIDER, mode),
+        "",
+        bold(escape(company, mode), mode),
+    ]
+
+    if verified:
+        lines.append(escape(VERIFIED_BADGE, mode))
+
+    lines.extend(
+        [
+            escape(_plural_jobs(count), mode),
+            escape(DIVIDER, mode),
+            "",
+            f"{bold(escape('From:', mode), mode)} {escape(channel, mode)} {escape(HASHTAGS, mode)}",
+        ]
+    )
+
+    message = "\n".join(lines)
+
+    # Hard safety net: keep the whole message inside Telegram's limit by
+    # shrinking the description rather than letting Telegram reject the post.
+    if len(message) > TELEGRAM_MAX_CHARS and desc_limit > 120:
+        overflow = len(message) - TELEGRAM_MAX_CHARS
+        return format_job(
+            job,
+            parse_mode=mode,
+            channel_username=channel,
+            description_max_chars=max(120, desc_limit - overflow - 32),
+        )
+    return message
+
+
+def format_preview(job: JobLike) -> str:
+    """Plain-text version (logs, dry-run output, CSV previews)."""
+    rendered = format_job(job, parse_mode="HTML")
+    plain = re.sub(r"</?b>", "", rendered)
+    return plain.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
