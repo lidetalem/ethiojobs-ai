@@ -30,6 +30,7 @@ class RunStats:
     duplicates: int = 0
     filtered: int = 0
     posted: int = 0
+    dry_run: int = 0
     errors: int = 0
     messages: list[str] = field(default_factory=list)
 
@@ -40,6 +41,7 @@ class RunStats:
             "duplicates": self.duplicates,
             "filtered": self.filtered,
             "posted": self.posted,
+            "dry_run": self.dry_run,
             "errors": self.errors,
         }
 
@@ -136,7 +138,11 @@ async def publish(stats: RunStats) -> None:
             logger.error("Posting job id=%s failed: %s", item["id"], exc, exc_info=True)
 
         with session_scope() as session:
-            if result is not None and result.ok:
+            if result is not None and result.ok and result.dry_run:
+                # A simulated send is not a Telegram delivery. Leave the job pending.
+                stats.dry_run += 1
+                logger.info("[DRY_RUN] Previewed job id=%s %r; left pending", item["id"], item["title"])
+            elif result is not None and result.ok:
                 crud.mark_posted(session, item["id"], result.message_id)
                 stats.posted += 1
                 logger.info("Published job id=%s %r", item["id"], item["title"])
