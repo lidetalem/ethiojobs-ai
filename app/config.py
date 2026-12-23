@@ -131,6 +131,8 @@ class Settings:
     rss_feeds: list[str] = field(default_factory=lambda: _env_list("SOURCE_RSS_FEEDS"))
     # JSON list of REST API source definitions. See .env.example for shape.
     api_sources: list[dict] = field(default_factory=lambda: _env_json("SOURCE_API_JSON", []))
+    # GeezJobs is the initial verified Ethiopian RSS source.
+    geezjobs_enabled: bool = field(default_factory=lambda: _env_bool("SOURCE_GEEZJOBS", True))
     csv_paths: list[str] = field(
         default_factory=lambda: _env_list("SOURCE_CSV_PATHS", [str(DATA_DIR / "manual_jobs.csv")])
     )
