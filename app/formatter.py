@@ -36,6 +36,7 @@ class JobLike(Protocol):
     salary_text: str
     deadline: Any
     description: str
+    source_url: str
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +121,20 @@ def format_job(
     description = normalize_whitespace(getattr(job, "description", "")) or "No description provided."
     description = truncate(description, desc_limit)
 
+    source_url = normalize_whitespace(getattr(job, "source_url", ""))
+    # Never expose placeholder/example URLs as application links.
+    if source_url and re.match(r"^https?://", source_url, re.I):
+        from urllib.parse import urlparse
+        if urlparse(source_url).hostname and not urlparse(source_url).hostname.lower().endswith("example.com"):
+            if mode.startswith("MARKDOWN"):
+                apply_link = f"[View original listing]({escape_markdown_v2(source_url)})"
+            else:
+                apply_link = f'<a href="{escape_html(source_url)}">View original listing / Apply</a>'
+        else:
+            apply_link = ""
+    else:
+        apply_link = ""
+
     lines: list[str] = [
         _field("Job Title:", title, mode),
         "",
@@ -133,10 +148,15 @@ def format_job(
         "",
         bold(escape("Description:", mode), mode),
         escape(description, mode),
+    ]
+    if apply_link:
+        lines.extend(["", apply_link])
+
+    lines.extend([
         escape(DIVIDER, mode),
         "",
         bold(escape(company, mode), mode),
-    ]
+    ])
 
     if verified:
         lines.append(escape(VERIFIED_BADGE, mode))
