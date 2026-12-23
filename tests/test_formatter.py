@@ -48,6 +48,24 @@ def test_template_structure_and_order():
     assert text.endswith(f"<b>From:</b> @ethio_freelancer_jobs {HASHTAGS}")
 
 
+def test_description_separates_joined_section_headings():
+    description = (
+        "Responsible for daily operations."
+        "EDUCATIONAL REQUIREMENTSBachelor's degree."
+        "WORK EXPERIENCE2 years of experience."
+        "HOW TO APPLYSubmit your CV."
+    )
+
+    text = format_job(FakeJob(description=description), parse_mode="HTML")
+
+    body = text.split("<b>Description:</b>\\n")[1].split(DIVIDER)[0]
+
+    assert "operations.\\n\\nEDUCATIONAL REQUIREMENTS\\nBachelor's degree." in body
+    assert "EDUCATIONAL REQUIREMENTS\\nBachelor's degree." in body
+    assert "WORK EXPERIENCE\\n2 years of experience." in body
+    assert "HOW TO APPLY\\nSubmit your CV." in body
+
+
 def test_verified_badge_shown_only_when_verified():
     verified = format_job(FakeJob(is_company_verified=True), parse_mode="HTML")
     unverified = format_job(FakeJob(is_company_verified=False), parse_mode="HTML")
