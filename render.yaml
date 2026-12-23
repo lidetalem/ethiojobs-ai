@@ -1,5 +1,5 @@
-# Render blueprint - deploys EthioJobs AI as a single always-on web service.
-# The FastAPI process hosts /health and runs the APScheduler pipeline in-process.
+# Render blueprint. Configure a persistent PostgreSQL DATABASE_URL before
+# enabling the scheduler or Telegram publishing in the Render dashboard.
 services:
   - type: web
     name: ethiojobs-ai
@@ -8,10 +8,6 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
-    # Free Render instances have an ephemeral disk: the SQLite file is lost on
-    # redeploy/restart. Add a paid disk at /var/data (and set
-    # DATABASE_URL=sqlite+pysqlite:////var/data/ethiojobs.db) or point
-    # DATABASE_URL at a free Postgres instance to keep dedupe history.
     envVars:
       - key: PYTHON_VERSION
         value: "3.11.9"
@@ -21,10 +17,22 @@ services:
         value: "@ethio_freelancer_jobs"
       - key: CHANNEL_USERNAME
         value: "@ethio_freelancer_jobs"
+      - key: DATABASE_URL
+        sync: false
+      - key: SOURCE_GEEZJOBS
+        value: "true"
       - key: SOURCE_RSS_FEEDS
-        sync: false
+        value: ""
       - key: SOURCE_API_JSON
-        sync: false
+        value: "[]"
+      - key: DRY_RUN
+        value: "true"
+      - key: SHOW_APPLY_LINK
+        value: "true"
+      - key: RUN_ON_STARTUP
+        value: "false"
+      - key: SCHEDULER_ENABLED
+        value: "false"
       - key: POLL_INTERVAL_MINUTES
         value: "30"
       - key: POSTS_PER_RUN
