@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.config import get_settings
 from app.db import crud
@@ -81,6 +81,57 @@ def require_admin(x_admin_token: str | None = Header(default=None)) -> None:
 # ---------------------------------------------------------------------------
 
 
+@app.get("/dashboard", response_class=HTMLResponse, tags=["meta"])
+async def dashboard() -> HTMLResponse:
+    """Read-only dashboard for job counts, recent listings, and pipeline runs."""
+    page = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EthioJobs AI Dashboard</title><style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--line:#26364e;--muted:#9aabc2;--text:#edf4ff;--green:#43c58a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:30px 18px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+h1{margin:0;font-size:25px}h2{font-size:18px;margin:0 0 12px}.muted,small{color:var(--muted)}
+button{border:0;border-radius:9px;padding:10px 14px;background:#16865c;color:white;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:16px;margin-bottom:14px}
+.metric{font-size:27px;font-weight:700;margin-top:5px}.pill{display:inline-block;border-radius:20px;padding:3px 10px;background:#173c30;color:#9af0c0}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+a{color:#8ac7ff}.scroll{overflow:auto}#error{color:#ffaaa0;white-space:pre-wrap;margin-bottom:12px}
+</style></head><body><main>
+<header><div><h1>EthioJobs AI</h1><small>Operations dashboard · @ethio_freelancer_jobs</small></div><button id="refresh">Refresh</button></header>
+<div id="error"></div><section class="grid">
+<div class="card"><div class="muted">Service status</div><div class="metric" id="status">Loading…</div></div>
+<div class="card"><div class="muted">Total jobs</div><div class="metric" id="total">—</div></div>
+<div class="card"><div class="muted">Pending</div><div class="metric" id="pending">—</div></div>
+<div class="card"><div class="muted">Posted</div><div class="metric" id="posted">—</div></div>
+<div class="card"><div class="muted">Posted in 24h</div><div class="metric" id="recent">—</div></div>
+</section>
+<section class="card"><h2>Recent jobs</h2><div class="scroll"><table><thead><tr><th>Job</th><th>Company</th><th>Source</th><th>State</th></tr></thead><tbody id="jobs"><tr><td colspan="4">Loading…</td></tr></tbody></table></div></section>
+<section class="card"><h2>Recent pipeline runs</h2><div class="scroll"><table><thead><tr><th>Started</th><th>Fetched</th><th>New</th><th>Posted</th><th>Errors</th><th>Result</th></tr></thead><tbody id="runs"><tr><td colspan="6">Loading…</td></tr></tbody></table></div></section>
+<footer class="muted"><small>Read-only monitoring · <a href="/docs">API documentation</a> · Refreshes every 60 seconds</small></footer>
+</main><script>
+const $=id=>document.getElementById(id);
+function addCell(row,value){const cell=document.createElement("td");cell.textContent=value??"—";row.appendChild(cell)}
+async function refresh(){
+  $("error").textContent="";
+  try{
+    const [h,j,r]=await Promise.all([fetch("/health").then(x=>x.json()),fetch("/jobs?limit=12").then(x=>x.json()),fetch("/runs?limit=8").then(x=>x.json())]);
+    const c=h.counts||{};
+    $("status").textContent=(h.status||"unknown").toUpperCase()+(h.dry_run?" · DRY RUN":"");
+    $("total").textContent=c.total_jobs??0;$("pending").textContent=c.pending_jobs??0;
+    $("posted").textContent=c.posted_jobs??0;$("recent").textContent=c.posted_last_24h??0;
+    const jobs=$("jobs");jobs.replaceChildren();
+    (j.jobs||[]).forEach(x=>{const row=document.createElement("tr");const title=document.createElement("td");const link=document.createElement("a");link.href="/jobs/"+x.id+"/preview";link.textContent=x.title;title.appendChild(link);row.appendChild(title);addCell(row,x.company);addCell(row,x.source_name);addCell(row,x.posted_at?"Posted":"Pending");jobs.appendChild(row)});
+    if(!jobs.children.length){const row=jobs.insertRow();const cell=row.insertCell();cell.colSpan=4;cell.textContent="No jobs collected yet."}
+    const runs=$("runs");runs.replaceChildren();
+    (r.runs||[]).forEach(x=>{const row=document.createElement("tr");[x.started_at,x.fetched,x.new,x.posted,x.errors,x.ok?"OK":"Failed"].forEach(v=>addCell(row,v));runs.appendChild(row)});
+    if(!runs.children.length){const row=runs.insertRow();const cell=row.insertCell();cell.colSpan=6;cell.textContent="No pipeline runs recorded yet."}
+  }catch(error){$("error").textContent="Dashboard refresh failed: "+error.message}
+}
+$("refresh").addEventListener("click",refresh);refresh();setInterval(refresh,60000);
+</script></body></html>"""
+    return HTMLResponse(page)
+
+
 @app.get("/", tags=["meta"])
 async def root() -> dict:
     settings = get_settings()
@@ -90,6 +141,7 @@ async def root() -> dict:
         "poll_interval_minutes": settings.poll_interval_minutes,
         "docs": "/docs",
         "health": "/health",
+        "dashboard": "/dashboard",
     }
 
 
