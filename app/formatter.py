@@ -89,6 +89,59 @@ def _field(label: str, value: str, parse_mode: str) -> str:
     return f"{bold(escape(label, parse_mode), parse_mode)} {escape(value, parse_mode)}"
 
 
+def format_description(value: Any) -> str:
+    """Separate common uppercase job-description headings from surrounding text."""
+    text = normalize_whitespace(value) or "No description provided."
+
+    headings = (
+        "EDUCATIONAL REQUIREMENTS",
+        "EDUCATION REQUIREMENTS",
+        "REQUIRED QUALIFICATIONS",
+        "MINIMUM QUALIFICATIONS",
+        "WORK EXPERIENCE",
+        "PROFESSIONAL EXPERIENCE",
+        "EXPERIENCE",
+        "LICENCE REQUIREMENTS",
+        "LICENSE REQUIREMENTS",
+        "LANGUAGE REQUIREMENTS",
+        "AGE REQUIREMENT",
+        "DUTIES AND RESPONSIBILITIES",
+        "RESPONSIBILITIES",
+        "DUTIES",
+        "QUALIFICATIONS",
+        "HOW TO APPLY",
+        "APPLICATION INSTRUCTIONS",
+        "REQUIRED SKILLS",
+        "SKILLS",
+        "JOB SUMMARY",
+        "ABOUT THE JOB",
+        "JOB DESCRIPTION",
+        "JOB REQUIREMENTS",
+        "REQUIRED DOCUMENTS",
+        "BENEFITS",
+    )
+
+    headings_pattern = "|".join(
+        re.escape(heading) for heading in sorted(headings, key=len, reverse=True)
+    )
+
+    # Put each heading on its own paragraph, even when joined to prior text.
+    text = re.sub(
+        r"(?<!^)(?<!\\n)(" + headings_pattern + r")",
+        r"\\n\\n\\1",
+        text,
+    )
+
+    # Put the heading's content on the following line.
+    text = re.sub(
+        r"(" + headings_pattern + r")(:)?[ \\t]*(?=\\S)",
+        lambda match: match.group(1) + (match.group(2) or "") + "\\n",
+        text,
+    )
+
+    return re.sub(r"\\n{3,}", "\\n\\n", text).strip()
+
+
 # ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
@@ -118,7 +171,7 @@ def format_job(
     count = int(getattr(job, "company_jobs_posted_count", 0) or 0)
     verified = bool(getattr(job, "is_company_verified", False))
 
-    description = normalize_whitespace(getattr(job, "description", "")) or "No description provided."
+    description = format_description(getattr(job, "description", ""))
     description = truncate(description, desc_limit)
 
     source_url = normalize_whitespace(getattr(job, "source_url", ""))
