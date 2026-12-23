@@ -9,13 +9,13 @@ deduplicates against a database of everything ever seen, formats each job into
 the channel's post template, and publishes on a schedule — unattended, 24/7.
 
 ```
-Job sources (RSS / REST API / CSV)
+Job sources (GeezJobs RSS / RSS / REST API / CSV)
         ↓
 Python ingestion layer  (app/sources/*)
         ↓
 Processing: clean, normalize, filter, dedupe  (app/processing/*)
         ↓
-SQLite via SQLAlchemy: job history + posted status  (app/db/*)
+SQLite locally / PostgreSQL in production: job history + posted status  (app/db/*)
         ↓
 Formatter: job record → channel post template  (app/formatter.py)
         ↓
@@ -50,7 +50,7 @@ APScheduler runs the whole pipeline every N minutes  (app/scheduler.py)
    | `TELEGRAM_BOT_TOKEN` | The token @BotFather gave you for `@EthioJobsAI_bot` |
    | `TELEGRAM_CHANNEL_ID` | `@ethio_freelancer_jobs` (or the numeric `-100…` id if the channel is private) |
    | `CHANNEL_USERNAME` | `@ethio_freelancer_jobs` — used in the post footer |
-   | `SOURCE_RSS_FEEDS` | Comma-separated job feed URLs (see "Job sources" below) |
+   | `SOURCE_RSS_FEEDS` | Optional extra feed URLs; leave empty to avoid ingesting your own channel |
    | `SOURCE_API_JSON` | Optional JSON array of REST API sources — leave `[]` to skip |
 
    The bot must already be an **admin with "Post Messages" permission** in the channel.
@@ -61,19 +61,15 @@ APScheduler runs the whole pipeline every N minutes  (app/scheduler.py)
    python run_once.py --dry-run
    ```
 
-5. **Send one real post** to confirm end-to-end delivery:
+5. **Only after reviewing previews**, set `DRY_RUN=false` in `.env` and send a single real post. Keep `POSTS_PER_RUN=1` for the first live test.
 
-   ```bash
-   python run_once.py
-   ```
-
-6. **Start the always-on service** (FastAPI + scheduler in one process):
+6. **Start the API** (FastAPI + optional scheduler in one process):
 
    ```bash
    uvicorn app.main:app --host 0.0.0.0 --port 8000
    ```
 
-   Then open <http://localhost:8000/health> and <http://localhost:8000/docs>.
+   Then open <http://localhost:8000/dashboard>, <http://localhost:8000/health>, and <http://localhost:8000/docs>.
 
 7. **Run the tests** (optional but recommended):
 
@@ -96,6 +92,7 @@ python run_once.py --preview     # print the next pending post and exit
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| GET | `/dashboard` | Read-only dashboard for service health, jobs, and recent runs |
 | GET | `/health` | Last successful run time, job counts, next run — returns 503 if runs went stale |
 | GET | `/` | Service metadata |
 | POST | `/run` | Manually trigger one full pipeline run |
@@ -148,9 +145,19 @@ further if a post would ever approach Telegram's 4096-character limit.
 ## Job sources
 
 There is no single unified "Ethiopian jobs API", so the ingestion layer is
-deliberately pluggable. Three source types ship with the project.
+deliberately pluggable. GeezJobs is enabled by default; RSS, REST API, and CSV
+are optional additional source types.
 
-### 1. RSS / Atom (`app/sources/rss_source.py`)
+### 1. GeezJobs (`app/sources/geezjobs_source.py`)
+
+GeezJobs is enabled by default through its public RSS feed:
+https://geezjobs.com/rss. The adapter extracts role and company from the feed
+title, cleans malformed HTML entities, and uses Ethiopia as the fallback
+location. The feed may omit publication and closing dates; when a deadline is
+not supplied, the bot displays Not specified rather than inventing one. Keep
+the source Apply link enabled.
+
+### 2. RSS / Atom (`app/sources/rss_source.py`)
 
 Set `SOURCE_RSS_FEEDS` to a comma-separated list. Anything that emits a feed
 works:
@@ -164,7 +171,7 @@ works:
 
 Use `KEYWORD_ALLOWLIST` / `KEYWORD_BLOCKLIST` to keep a broad feed on-topic.
 
-### 2. Generic REST API (`app/sources/api_source.py`)
+### 3. Generic REST API (`app/sources/api_source.py`)
 
 Configured purely as JSON in `SOURCE_API_JSON` — no code needed for a new API:
 
@@ -194,7 +201,7 @@ Configured purely as JSON in `SOURCE_API_JSON` — no code needed for a new API:
 `items_path` and every mapping value accept dotted paths and list indexes:
 `data.results`, `company.name`, `locations.0.city`.
 
-### 3. Manual CSV (`app/sources/csv_source.py`)
+### 4. Manual CSV (`app/sources/csv_source.py`)
 
 Drop rows into `data/manual_jobs.csv` (a working sample is included) and the
 next run picks them up. Headers (only `title` is required):
@@ -286,45 +293,35 @@ Frequently tuned values:
 | `DESCRIPTION_MAX_CHARS` | `550` | Description length before truncation |
 | `FUZZY_DUPE_THRESHOLD` | `0.88` | Fuzzy duplicate strictness |
 | `MAX_JOB_AGE_DAYS` | `30` | Ignore listings older than this |
-| `DRY_RUN` | `false` | `true` logs posts instead of sending them |
+| `DRY_RUN` | `true` in `.env.example` | `true` previews posts without sending or marking them as posted |
 | `TELEGRAM_PARSE_MODE` | `HTML` | `HTML` or `MarkdownV2` |
 
-### Moving to PostgreSQL
+### Production database
 
-Only the models are used — no SQLite-specific SQL anywhere. Change one line:
-
-```env
-DATABASE_URL=postgresql+psycopg://user:password@host:5432/ethiojobs
-```
-
-and uncomment `psycopg[binary]` in `requirements.txt`. Tables are created
-automatically on startup.
+Use persistent PostgreSQL in production. The PostgreSQL driver is already
+included in `requirements.txt`; set `DATABASE_URL` to the connection string
+provided by your hosting service. Tables are created automatically on startup.
+Do not rely on an ephemeral SQLite filesystem for production job history.
 
 ---
 
 ## Deployment
 
-### Option A — Render (free tier)
+### Option A — Render
 
-A `render.yaml` blueprint is included.
+A render.yaml blueprint is included. Before enabling automation:
 
-1. Push this project to GitHub.
-2. Render → **New → Blueprint** → pick the repo (or **New → Web Service** with
-   Build `pip install -r requirements.txt` and Start
-   `uvicorn app.main:app --host 0.0.0.0 --port $PORT`).
-3. Add environment variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`,
-   `CHANNEL_USERNAME`, `SOURCE_RSS_FEEDS`, `SOURCE_API_JSON`, and any tuning values.
-   Do **not** upload `.env`.
-4. Set **Health Check Path** to `/health`.
-5. Two free-tier caveats:
-   - Free web services **sleep after ~15 minutes of inactivity**, which pauses the
-     scheduler. Keep it awake with an external uptime monitor
-     (e.g. cron-job.org / UptimeRobot) pinging `/health` every 10 minutes,
-     or run it as a paid Background Worker with start command `python -c "from app.scheduler import *; ..."` — simplest is the web service + pinger.
-   - The free disk is **ephemeral**: the SQLite file is lost on redeploy, which
-     resets dedupe history. Attach a persistent disk at `/var/data` and set
-     `DATABASE_URL=sqlite+pysqlite:////var/data/ethiojobs.db`, or point
-     `DATABASE_URL` at a free managed Postgres instance.
+1. Configure a persistent PostgreSQL database and set DATABASE_URL.
+2. Add TELEGRAM_BOT_TOKEN (the newly rotated token) as a secret, plus the
+   channel ID. Never upload .env or commit credentials.
+3. Keep DRY_RUN=true while checking /dashboard, /health, and channel
+   permissions.
+4. Only after validation, choose an always-on service plan, set
+   SCHEDULER_ENABLED=true, RUN_ON_STARTUP=true, and DRY_RUN=false.
+
+The blueprint intentionally starts with scheduling disabled and dry-run
+enabled. Free instances may sleep and local files may be ephemeral, so they
+are not suitable for unattended production publishing with SQLite.
 
 ### Option B — Railway
 
@@ -339,23 +336,13 @@ A `render.yaml` blueprint is included.
 5. Railway containers don't sleep on the usage-based plan, so no keep-alive
    pinger is needed — but watch your monthly usage allowance.
 
-### Option C — GitHub Actions cron (no server at all)
+### Option C — GitHub Actions (manual safe run)
 
-`.github/workflows/ingest.yml` runs `python run_once.py` on a schedule instead
-of hosting a long-running process.
-
-1. Push the repo to GitHub.
-2. **Settings → Secrets and variables → Actions** → add `TELEGRAM_BOT_TOKEN`,
-   `TELEGRAM_CHANNEL_ID`, `SOURCE_RSS_FEEDS`, `SOURCE_API_JSON`.
-3. **Settings → Actions → General → Workflow permissions** → *Read and write*
-   (the workflow commits the SQLite file back so dedupe history survives).
-4. Adjust the `cron:` line (UTC) to your preferred cadence, and trigger a first
-   run manually from the **Actions** tab.
-
-Trade-offs: GitHub's scheduled runs can be delayed by several minutes under
-load, the shortest practical granularity is ~5 minutes, and there's no `/health`
-endpoint. Fine for a few posts an hour; use Render/Railway if you want tight
-timing.
+The workflow is manual and collection-only by default. It runs tests and
+collects jobs with DRY_RUN=true and POSTS_PER_RUN=0. It requires a persistent
+PostgreSQL DATABASE_URL secret and never commits the database file back to
+GitHub. Use Render/Railway or a VPS for continuous scheduled collection and
+publishing.
 
 ### Running under systemd / a VPS
 
