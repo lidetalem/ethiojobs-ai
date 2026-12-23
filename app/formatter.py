@@ -156,7 +156,7 @@ def format_job(
         escape(DIVIDER, mode),
         "",
         bold(escape(company, mode), mode),
-    ]
+    ])
 
     if verified:
         lines.append(escape(VERIFIED_BADGE, mode))
