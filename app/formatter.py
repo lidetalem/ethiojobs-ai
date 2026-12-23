@@ -134,12 +134,12 @@ def format_description(value: Any) -> str:
 
     # Put the heading's content on the following line.
     text = re.sub(
-        r"(" + headings_pattern + r")(:)?[ \\t]*(?=\\S)",
-        lambda match: match.group(1) + (match.group(2) or "") + "\\n",
+        r"(" + headings_pattern + r")(:)?[ \t]*(?=\S)",
+        lambda match: match.group(1) + (match.group(2) or "") + "\n",
         text,
     )
 
-    return re.sub(r"\\n{3,}", "\\n\\n", text).strip()
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 # ---------------------------------------------------------------------------
