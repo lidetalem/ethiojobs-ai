@@ -135,16 +135,21 @@ async def publish(stats: RunStats) -> None:
             result = None
             logger.error("Posting job id=%s failed: %s", item["id"], exc, exc_info=True)
 
-        with session_scope() as session:
-            if result is not None and result.ok:
-                crud.mark_posted(session, item["id"], result.message_id)
-                stats.posted += 1
-                logger.info("Published job id=%s %r", item["id"], item["title"])
-            else:
-                error = result.error if result is not None else "exception while posting"
-                crud.mark_post_failure(session, item["id"], error)
-                stats.errors += 1
-                logger.error("Could not publish job id=%s: %s", item["id"], error)
+        if result is not None and result.ok and result.dry_run:
+            # A dry-run is only a preview. Never mark the job as published or
+            # increment its failure count; it must remain pending for a live run.
+            logger.info("[DRY_RUN] Job id=%s %r was not published", item["id"], item["title"])
+        else:
+            with session_scope() as session:
+                if result is not None and result.ok:
+                    crud.mark_posted(session, item["id"], result.message_id)
+                    stats.posted += 1
+                    logger.info("Published job id=%s %r", item["id"], item["title"])
+                else:
+                    error = result.error if result is not None else "exception while posting"
+                    crud.mark_post_failure(session, item["id"], error)
+                    stats.errors += 1
+                    logger.error("Could not publish job id=%s: %s", item["id"], error)
 
         if index < len(queue) - 1 and settings.seconds_between_posts > 0:
             await asyncio.sleep(settings.seconds_between_posts)
