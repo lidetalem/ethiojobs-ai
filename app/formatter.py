@@ -127,8 +127,8 @@ def format_description(value: Any) -> str:
 
     # Put each heading on its own paragraph, even when joined to prior text.
     text = re.sub(
-        r"(?<!^)(?<!\\n)(" + headings_pattern + r")",
-        r"\\n\\n\\1",
+        r"(?<!^)(?<!\n)(" + headings_pattern + r")",
+        r"\n\n\1",
         text,
     )
 
