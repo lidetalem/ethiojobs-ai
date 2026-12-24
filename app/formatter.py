@@ -105,17 +105,7 @@ def _field(label: str, value: str, parse_mode: str) -> str:
 
 
 def format_description(value: Any) -> str:
-<<<<<<< HEAD
     """Separate common uppercase job-description headings from surrounding text."""
-=======
-    """
-    Improve job descriptions by separating common uppercase headings.
-
-    Handles headings joined directly to the preceding text, such as:
-    '...CompletionWORK EXPERIENCE2 years...'
-    """
-
->>>>>>> 628c70a (Improve job formatting and GeezJobs parsing)
     text = normalize_whitespace(value) or "No description provided."
 
     headings = (
@@ -130,13 +120,8 @@ def format_description(value: Any) -> str:
         "LICENSE REQUIREMENTS",
         "LANGUAGE REQUIREMENTS",
         "AGE REQUIREMENT",
-<<<<<<< HEAD
         "DUTIES AND RESPONSIBILITIES",
         "RESPONSIBILITIES",
-=======
-        "RESPONSIBILITIES",
-        "DUTIES AND RESPONSIBILITIES",
->>>>>>> 628c70a (Improve job formatting and GeezJobs parsing)
         "DUTIES",
         "QUALIFICATIONS",
         "HOW TO APPLY",
@@ -151,7 +136,6 @@ def format_description(value: Any) -> str:
         "BENEFITS",
     )
 
-<<<<<<< HEAD
     headings_pattern = "|".join(
         re.escape(heading) for heading in sorted(headings, key=len, reverse=True)
     )
@@ -171,23 +155,6 @@ def format_description(value: Any) -> str:
     )
 
     return re.sub(r"\n{3,}", "\n\n", text).strip()
-=======
-    # Sort longest first so longer headings are matched before shorter ones.
-    headings = sorted(headings, key=len, reverse=True)
-
-    pattern = (
-        r"(?<!^)(?<!\n)("
-        + "|".join(re.escape(heading) for heading in headings)
-        + r")"
-    )
-
-    text = re.sub(pattern, r"\n\n\1", text)
-
-    # Clean excessive blank lines without removing section separation.
-    text = re.sub(r"\n{3,}", "\n\n", text)
-
-    return text.strip()
->>>>>>> 628c70a (Improve job formatting and GeezJobs parsing)
 
 
 # ---------------------------------------------------------------------------
@@ -224,10 +191,7 @@ def format_job(
     count = int(getattr(job, "company_jobs_posted_count", 0) or 0)
     verified = bool(getattr(job, "is_company_verified", False))
 
-<<<<<<< HEAD
-=======
     # Format and limit the description.
->>>>>>> 628c70a (Improve job formatting and GeezJobs parsing)
     description = format_description(getattr(job, "description", ""))
     description = truncate(description, desc_limit)
 
