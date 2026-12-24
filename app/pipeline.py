@@ -30,6 +30,7 @@ class RunStats:
     duplicates: int = 0
     filtered: int = 0
     posted: int = 0
+    dry_run: int = 0
     errors: int = 0
     messages: list[str] = field(default_factory=list)
 
@@ -40,6 +41,7 @@ class RunStats:
             "duplicates": self.duplicates,
             "filtered": self.filtered,
             "posted": self.posted,
+            "dry_run": self.dry_run,
             "errors": self.errors,
         }
 
@@ -136,9 +138,13 @@ async def publish(stats: RunStats) -> None:
             logger.error("Posting job id=%s failed: %s", item["id"], exc, exc_info=True)
 
         if result is not None and result.ok and result.dry_run:
-            # A dry-run is only a preview. Never mark the job as published or
-            # increment its failure count; it must remain pending for a live run.
-            logger.info("[DRY_RUN] Job id=%s %r was not published", item["id"], item["title"])
+            # A dry-run is only a preview. Keep the job pending.
+            stats.dry_run += 1
+            logger.info(
+                "[DRY_RUN] Previewed job id=%s %r; left pending",
+                item["id"],
+                item["title"],
+            )
         else:
             with session_scope() as session:
                 if result is not None and result.ok:
